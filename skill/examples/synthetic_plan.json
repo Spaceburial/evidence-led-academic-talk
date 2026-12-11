@@ -1,0 +1,51 @@
+{
+  "schema_version": "evidence-talk-plan/v1",
+  "fallback": false,
+  "brief": {
+    "goal": "Synthetic example only: enable a specialist group to judge whether the observed comparison supports a follow-up experiment.",
+    "presentation_type": "group_meeting",
+    "audience_profile": {
+      "prior_knowledge": "Synthetic specialists familiar with controlled treatment comparisons.",
+      "concerns": "Assignment, comparison conditions and narrow scope.",
+      "likely_questions": "Controls, group sizes, effect interpretation and generalizability."
+    },
+    "selection_strategy": "Lead with allocation, show the primary comparison, then bound the conclusion and reserve group details for questions.",
+    "duration_seconds": 180,
+    "slide_limit": 5,
+    "slide_count_convention": "all_slides",
+    "exact_slide_count": true,
+    "required_artifacts": ["deck.pptx", "deck.pdf", "outline.json", "qa.json"]
+  },
+  "deck": {"template": null, "filename": "deck.pptx", "mode": "rebuild"},
+  "evidence": [
+    {"id": "E1", "material": "synthetic.pdf", "page": 1, "locator": "Abstract, first sentence", "quote": "Synthetic Study: A Controlled Treatment Comparison", "claim": "The synthetic study compares a treatment with a control.", "scope": "Document identification only."},
+    {"id": "E2", "material": "synthetic.pdf", "page": 1, "locator": "Methods, allocation sentence", "quote": "Twenty-four synthetic units were randomized equally to treatment A or control under identical bench conditions.", "claim": "Assignment was randomized and bench conditions were matched.", "scope": "Applies only to the synthetic bench experiment."},
+    {"id": "E3", "material": "synthetic.pdf", "page": 2, "locator": "Results, primary response sentence", "quote": "The mean response was 12.4 arbitrary units for treatment A and 8.1 arbitrary units for control, with group sizes of 12 each.", "claim": "Treatment A had the higher mean response in this comparison.", "scope": "Group means from the reported synthetic experiment; no broader population claim."},
+    {"id": "E4", "material": "synthetic.pdf", "page": 2, "locator": "Limitations, final sentence", "quote": "The synthetic study did not test durability, other environments, or clinical outcomes.", "claim": "The study leaves durability, other environments and clinical outcomes untested.", "scope": "Explicitly reported limitations."},
+    {"id": "E5", "material": "synthetic.pdf", "page": 2, "locator": "Results, dispersion sentence", "quote": "Synthetic standard deviations were 1.3 for treatment A and 1.1 for control; these are descriptive rather than confirmatory uncertainty intervals.", "claim": "Dispersion is descriptive and is not a confirmatory interval.", "scope": "Synthetic descriptive statistics only."}
+  ],
+  "slides": [
+    {"page": 1, "role": "title", "layout": 0, "title": "Synthetic Study: A Controlled Treatment Comparison", "claim": "A synthetic controlled comparison illustrates the plan interface.", "choice": "Orient the specialist audience to the single comparison being evaluated.", "evidence_strength": "strong", "sources": ["E1"], "slots": {"title": "Synthetic Study: A Controlled Treatment Comparison", "subtitle": " Synthetic example — not research evidence"}, "duration_seconds": 30, "notes": "Open by framing one decision: whether this narrow comparison merits a follow-up. State explicitly that all content is synthetic and demonstrates only the interface.", "transition": "First establish whether the comparison was set up to isolate assignment."},
+    {"page": 2, "role": "method", "layout": 1, "title": "Randomization isolates assignment under matched bench conditions", "claim": "Random assignment and matched bench conditions support the planned treatment–control comparison.", "choice": "The audience needs the allocation logic before interpreting the response difference.", "evidence_strength": "moderate", "sources": ["E2"], "bullets": ["Twenty-four synthetic units, randomized equally", "Treatment A and control shared identical bench conditions"], "duration_seconds": 45, "notes": "Direct attention to allocation before outcomes. Explain why matched conditions reduce one alternative explanation, without implying that randomization addresses every possible bias.", "transition": "With that comparison defined, inspect the primary group means."},
+    {"page": 3, "role": "result", "layout": 1, "title": "Treatment A has the higher mean synthetic response", "claim": "The treatment group mean was higher than the control mean in the reported synthetic experiment.", "choice": "This is the single decisive observation for the follow-up decision.", "evidence_strength": "moderate", "sources": ["E3"], "bullets": ["Mean response: 12.4 versus 8.1 arbitrary units", "Each synthetic group contains 12 units", "Observed contrast; no claim beyond this study"], "duration_seconds": 60, "notes": "Ask the audience to compare the two means and verify that the denominator is the number of units per group. Emphasize direction and experimental scope; do not convert an observed mean difference into a causal population estimate.", "transition": "The size of that observed contrast matters less than the boundary around its interpretation."},
+    {"page": 4, "role": "limitations", "layout": 1, "title": "Durability, other environments and clinical outcomes remain untested", "claim": "The synthetic result cannot establish durability, transfer to other environments or clinical benefit.", "choice": "Reviewers need the limits visible before accepting a follow-up rationale.", "evidence_strength": "strong", "sources": ["E4"], "bullets": ["No durability test", "No test in other environments", "No clinical outcome assessment"], "duration_seconds": 45, "notes": "Separate the observed bench comparison from outcomes that were never measured. Propose follow-up as a way to test these gaps, not as evidence that the gaps are already resolved.", "transition": "If group variability becomes the focus of discussion, the backup page gives its descriptive scope."},
+    {"page": 5, "role": "backup", "backup": true, "layout": 1, "title": "Dispersion is descriptive, not a confirmatory interval", "claim": "The reported synthetic standard deviations summarize dispersion and should not be presented as confidence intervals.", "choice": "Reserve this distinction for questions about variability or certainty.", "evidence_strength": "limited", "sources": ["E5"], "bullets": ["Synthetic standard deviations: 1.3 and 1.1", "Descriptive dispersion only; no confirmatory interval reported"], "duration_seconds": 0, "notes": "Use this only when asked about variability. Identify the statistic precisely and decline to infer significance or confidence from quantities the source did not report.", "transition": "Return to the primary comparison and its stated limitations."}
+  ],
+  "qa": [
+    {"question": "How were units assigned?", "answer": "The synthetic units were randomized equally; this supports the allocation description but does not exclude every bias.", "slide": 2, "sources": ["E2"]},
+    {"question": "Were bench conditions matched?", "answer": "The source reports identical bench conditions for treatment and control in this experiment.", "slide": 2, "sources": ["E2"]},
+    {"question": "What is the primary observed result?", "answer": "Treatment A has the higher reported mean synthetic response; retain the experiment's units and scope.", "slide": 3, "sources": ["E3"]},
+    {"question": "How many units contribute to each mean?", "answer": "The source reports equal allocation and group sizes; point to the primary result sentence rather than inferring another denominator.", "slide": 3, "sources": ["E2", "E3"]},
+    {"question": "Do the standard deviations establish significance?", "answer": "No. They are descriptive dispersion, not a significance test or confidence interval.", "slide": 5, "sources": ["E5"]},
+    {"question": "Can the response difference be generalized to other environments?", "answer": "Not from this material; other environments were not tested.", "slide": 4, "sources": ["E4"]},
+    {"question": "Does the study demonstrate clinical benefit?", "answer": "No clinical outcomes were assessed, so no clinical benefit can be concluded.", "slide": 4, "sources": ["E4"]},
+    {"question": "What follow-up is justified?", "answer": "A follow-up could test the stated gaps, but its rationale must preserve the current result's narrow bench scope.", "slide": 4, "sources": ["E3", "E4"]}
+  ],
+  "tradeoffs": [
+    {"omitted": "A general background review", "reason": "The specialist audience needs allocation and the primary comparison within a short synthetic demonstration.", "destination": "excluded", "sources": ["E2", "E3"]},
+    {"omitted": "Detailed dispersion discussion", "reason": "The primary decision depends on allocation and scope; dispersion alone does not establish significance.", "destination": "backup page 5 and Q&A", "sources": ["E5"]}
+  ],
+  "contract_values": {},
+  "uncertainty": [{"type": "synthetic_example", "issue": "All entities and values are synthetic; no real scientific conclusion or scoring claim is made."}],
+  "change_log": [{"file": "examples/synthetic_plan.json", "change": "Created a synthetic interface example", "reason": "Illustrate claim/evidence/timing structure without using formal case material."}]
+}
