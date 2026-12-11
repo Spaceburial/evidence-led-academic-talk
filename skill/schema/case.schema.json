@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft/2020-12/schema",
+  "title": "Permissive case input; actual output_contract remains authoritative",
+  "type": "object",
+  "required": ["case_id"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "output_contract": {"type": ["object", "array", "string"]},
+    "task": {"type": ["string", "object"]},
+    "workorder": {"type": ["string", "object"]}
+  },
+  "additionalProperties": true
+}
