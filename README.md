@@ -13,7 +13,7 @@ The workflow separates scientific planning from deterministic presentation mecha
 
 ## Local validation summary
 
-The submitted text package contains 20 UTF-8 files (approximately 147 KB), with no binary resources or symlinks. A synthetic five-page case with a supplied PPTX template and a three-minute limit completed its editable PPTX, real LibreOffice PDF and five PNGs. The finalized case passed all 73 implemented checks after every rendered page was opened and the native notes/placeholders were reopened. Observed local build/render times were approximately 23–28 seconds in the development sandbox; these are synthetic functional tests, not official case results or benchmark scores.
+The current text package contains 20 UTF-8 files (155,213 bytes), with no binary resources or symlinks. A synthetic five-page case with a supplied PPTX template and a three-minute limit completed its editable PPTX, real LibreOffice PDF and five PNGs. The finalized case passed all 78 implemented checks after every rendered page was opened and the native notes/placeholders were reopened. The measured `inspect → build → review` script sequence took 27.344 seconds in the development sandbox, excluding agent reading and reasoning. An additional idempotent finalization and deliberate issue/re-review test also passed. These are synthetic functional tests, not official case results or benchmark scores.
 
 Negative tests covered missing `case_id`/output contract, an unavailable requested font, a stale visual-review deck hash, and the explicitly incomplete automatic fallback. ZIP permissions were checked with system `unzip`: Python entry points are 0755 and other resources 0644.
 
