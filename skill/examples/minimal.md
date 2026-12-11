@@ -36,7 +36,10 @@ The implementation recognizes standard artifact keys, but there is no universal 
 python run.py inspect --case /path/to/input/case.json --out /path/to/output --work /path/to/work
 cp examples/synthetic_plan.json /path/to/work/plan.json   # synthetic demonstration only
 python run.py build --case /path/to/input/case.json --out /path/to/output --work /path/to/work
-# Open every PNG, then copy review.template.json to work/review.json and complete it honestly.
+# Open every PNG and native notes first, then attest the actual inspection.
+python run.py review --case /path/to/input/case.json --out /path/to/output --work /path/to/work \
+  --review-note "Opened every final page and native notes; no unresolved issue"
+# Optional idempotent recheck:
 python run.py finalize --case /path/to/input/case.json --out /path/to/output --work /path/to/work
 ```
 
