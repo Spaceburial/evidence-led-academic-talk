@@ -68,13 +68,20 @@ def resolve_font(requested: str | None) -> dict[str, Any]:
             "note": "Metric-compatible/system fallback selected and recorded; inspect glyphs and line wrapping in the final PDF."}
 
 
-def apply_font(presentation: Any, family: str | None) -> int:
+def _indexed_slides(presentation: Any, slides: list[Any] | None = None) -> list[tuple[int, Any]]:
+    if slides is None:
+        return list(enumerate(presentation.slides, 1))
+    targets = {id(slide.part) for slide in slides}
+    return [(index, slide) for index, slide in enumerate(presentation.slides, 1) if id(slide.part) in targets]
+
+
+def apply_font(presentation: Any, family: str | None, slides: list[Any] | None = None) -> int:
     if not family:
         return 0
     from pptx.oxml.ns import qn
     from pptx.oxml.xmlchemy import OxmlElement
     changed = 0
-    for slide in presentation.slides:
+    for _, slide in _indexed_slides(presentation, slides):
         for shape in slide.shapes:
             if not getattr(shape, "has_text_frame", False):
                 continue
@@ -155,13 +162,13 @@ def _fit_shape(shape: Any, font_path: str | None) -> dict[str, Any]:
             "estimate": "Fontconfig/PIL approximation; final rendered-page inspection remains authoritative."}
 
 
-def fit_text(presentation: Any, out: Path) -> dict[str, Any]:
+def fit_text(presentation: Any, out: Path, slides: list[Any] | None = None) -> dict[str, Any]:
     font_path = _match_font_path()
     reductions = []
     records = []
     for pass_index in range(5):
         records = []
-        for slide_index, slide in enumerate(presentation.slides, 1):
+        for slide_index, slide in _indexed_slides(presentation, slides):
             for shape in slide.shapes:
                 if getattr(shape, "has_text_frame", False) and shape.text.strip():
                     record = _fit_shape(shape, font_path)
@@ -171,7 +178,7 @@ def fit_text(presentation: Any, out: Path) -> dict[str, Any]:
         if not candidates or pass_index >= 4:
             break
         candidate_ids = {(record["slide"], record["shape_id"]) for record in candidates}
-        for slide_index, slide in enumerate(presentation.slides, 1):
+        for slide_index, slide in _indexed_slides(presentation, slides):
             for shape in slide.shapes:
                 if (slide_index, shape.shape_id) not in candidate_ids:
                     continue
