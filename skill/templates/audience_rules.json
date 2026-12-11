@@ -1,0 +1,32 @@
+{
+  "description": "Reusable selection prompts, not fixed slide templates. Explicit task instructions and source evidence take precedence.",
+  "cross_disciplinary_group": {
+    "goal_test": "Can a non-specialist explain the problem, one necessary term, the decisive observation and its boundary?",
+    "narrative": ["accessible problem", "one grounded example or definition", "method logic", "decisive result", "scope and next decision"],
+    "move_to_qa": ["derivations", "additional datasets", "individual counterexamples"],
+    "avoid": "Unintroduced terminology and a sequence copied from the paper."
+  },
+  "specialist_group_meeting": {
+    "goal_test": "Can collaborators identify the decision bottleneck, the control that resolves it and the next risk?",
+    "narrative": ["decision bottleneck", "what changed", "decisive control", "progress and risk", "next validation"],
+    "move_to_qa": ["parameter sensitivity", "failure analyses", "alternative explanations"],
+    "avoid": "Broad textbook background and undecided lists of experiments."
+  },
+  "defense": {
+    "goal_test": "Can the panel distinguish the contribution, matched comparison and originality boundary?",
+    "narrative": ["specific gap", "contribution", "design and matched comparison", "strongest result", "limitations and defensible claim"],
+    "move_to_qa": ["control fairness", "ablation/sensitivity", "generalization", "additional derivations"],
+    "avoid": "Equating technical complexity with novelty or generalizing beyond the study."
+  },
+  "evidence_review": {
+    "goal_test": "Can reviewers state exactly what is established, with which sample and comparison, and what remains uncertain?",
+    "narrative": ["bounded conclusion", "most discriminating evidence", "sample/measurement basis", "alternative explanations", "limitations and decision consequence"],
+    "move_to_qa": ["selection criteria", "measurement definitions", "subgroups", "conflicts and sensitivity"],
+    "avoid": "Leading with background while relegating study limitations to an unseen appendix."
+  },
+  "timing": {
+    "rule": "Allocate seconds to the reasoning and figure-reading load; do not divide equally by default.",
+    "backup": "Backup/Q&A material has zero main-track seconds and is excluded from the spoken total.",
+    "gate": "The explicit main-track allocation must match the requested total within five percent and the actual slide-count convention."
+  }
+}
