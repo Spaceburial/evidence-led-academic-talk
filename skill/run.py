@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""One-case, no-network presentation workflow: inspect → plan → build/render → review/finalize."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+# Allow invocation from any working directory after installation under /skills/weekly-skill.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lib.caseio import (discover_contract, infer_constraints, input_inventory, load_case, read_json,
+                        run_probe, sha256, task_text, write_json)
+from lib.deck import build_presentation, inspect_presentation
+from lib.evidence import audit_plan
+from lib.planner import write_plan_scaffold
+from lib.render import render_deck
+from lib.result import compose_result, early_result
+from lib.source import extract_sources
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs="?", default="auto", choices=("auto", "inspect", "build", "render", "finalize", "check"))
+    parser.add_argument("--case", required=True, help="The original case.json for one case")
+    parser.add_argument("--out", required=True, help="Final deliverable directory for this one case")
+    parser.add_argument("--work", help="Intermediate directory; default is sibling of output")
+    parser.add_argument("--plan", help="Evidence-backed plan.json; default is <work>/plan.json")
+    parser.add_argument("--no-render", action="store_true", help="Save editable draft without final rendering (always incomplete)")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    case_path = Path(args.case).resolve()
+    input_root = case_path.parent
+    out = Path(args.out).resolve()
+    work = Path(args.work).resolve() if args.work else out.parent / "work"
+    out.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
+    plan_path = Path(args.plan).resolve() if args.plan else work / "plan.json"
+    case, parse = load_case(case_path)
+    contract, contract_source = discover_contract(case)
+    early_result(case, parse, out, work, "Input inspection has started; scientific planning is not yet complete.")
+
+    def inspect_inputs() -> tuple[list[dict[str, Any]], str]:
+        write_json(out / "probe.json", run_probe())
+        write_json(out / "input-inventory.json", input_inventory(input_root))
+        write_json(work / "original-output-contract.json", contract)
+        text = task_text(input_root, case)
+        (work / "task-context.txt").write_text(text, encoding="utf-8")
+        write_json(work / "constraint-hints.json", infer_constraints(text))
+        extracted = extract_sources(input_root, work)
+        inspections = []
+        for path in sorted(input_root.rglob("*.pptx")):
+            inspections.append(inspect_presentation(path))
+        write_json(work / "deck-inspection.json", inspections)
+        if inspections:
+            write_json(out / "layout_map.json", {"presentations": inspections})
+        if not plan_path.exists():
+            write_plan_scaffold(plan_path, text, extracted["pages"], input_root)
+        parse_notes = list(parse.get("notes", []))
+        if not text.strip():
+            parse_notes.append("task.md/workorder text not found; constraints require explicit confirmation")
+            if parse["status"] == "ok":
+                parse["status"] = "partial"
+        if not extracted["pages"]:
+            parse_notes.append("no supported scientific source material found")
+            parse["status"] = "partial"
+        parse["notes"] = parse_notes
+        source_checks = [{"check": "source.readable_materials",
+                          "result": "pass" if extracted["summary"]["characters"] >= 40 else "fail",
+                          "detail": extracted["summary"]}]
+        early_result(case, parse, out, work,
+                     "Sources extracted. Replace fallback plan with evidence-backed narrative, then build and visually review.",
+                     source_checks)
+        return extracted["pages"], text
+
+    pages = read_json(work / "source_pages.json", [])
+    text = ""
+    if args.command in {"auto", "inspect"}:
+        pages, text = inspect_inputs()
+        if args.command == "inspect":
+            result = read_json(out / "result.json", {})
+            print(json.dumps({"command": "inspect", "case_status": result.get("case_status"),
+                              "source_pages": len(pages), "plan": str(plan_path), "out": str(out)}, ensure_ascii=False))
+            return 0
+    else:
+        context_path = work / "task-context.txt"
+        text = context_path.read_text(encoding="utf-8") if context_path.exists() else task_text(input_root, case)
+        if not (out / "probe.json").exists():
+            write_json(out / "probe.json", run_probe())
+        if not pages:
+            extracted = extract_sources(input_root, work)
+            pages = extracted["pages"]
+
+    plan = read_json(plan_path, None)
+    if not isinstance(plan, dict):
+        result = early_result(case, parse, out, work, f"Missing or invalid scientific plan: {plan_path}")
+        print(json.dumps({"case_status": result["case_status"], "missing_plan": str(plan_path)}, ensure_ascii=False))
+        return 0
+
+    build_record = read_json(out / "build-record.json", {})
+    if args.command in {"auto", "build"}:
+        plan_audit = audit_plan(plan, pages, out)
+        checks = list(plan_audit["checks"])
+        if plan.get("fallback") is True:
+            checks.append({"check": "workflow.fallback_replaced", "result": "fail",
+                           "detail": "This deck is an automatic partial scaffold, not a scientifically organized final presentation."})
+        built = build_presentation(plan, input_root, out, work)
+        checks.extend(built.get("checks", []))
+        deck_path = built.get("deck_path")
+        render_record: dict[str, Any] = {"checks": []}
+        if deck_path and not args.no_render:
+            render_record = render_deck(deck_path, out, work)
+            checks.extend(render_record["checks"])
+        elif args.no_render:
+            checks.append({"check": "render.final_exports", "result": "fail", "detail": "--no-render leaves an incomplete editable draft"})
+        build_record = {
+            "status": built.get("status"), "deck": deck_path.name if deck_path else None,
+            "deck_sha256": sha256(deck_path) if deck_path else None,
+            "plan_sha256": sha256(plan_path), "slide_count": built.get("slide_count", 0),
+            "warnings": built.get("warnings", []), "checks": built.get("checks", []),
+            "template_integrity": built.get("template_integrity"),
+        }
+        write_json(out / "build-record.json", build_record)
+        result = compose_result(case, parse, plan, out, work, checks,
+                                deck_name=build_record["deck"] or "deck.pptx", early=plan.get("fallback") is True)
+        print(json.dumps({"command": "build", "case_status": result["case_status"],
+                          "failed_checks": result["summary"]["failed_checks"],
+                          "deck": result["artifact"]["editable_source"], "preview": result["artifact"]["preview"]}, ensure_ascii=False))
+        return 0
+
+    if args.command == "render":
+        deck_name = (plan.get("deck", {}) or {}).get("filename", "deck.pptx")
+        deck = out / Path(deck_name).name
+        if not deck.is_file():
+            result = early_result(case, parse, out, work, f"Editable deck not found: {deck}")
+        else:
+            rendered = render_deck(deck, out, work)
+            checks = list(read_json(out / "plan-audit.json", {}).get("checks", [])) + rendered["checks"]
+            checks.extend(read_json(out / "build-record.json", {}).get("checks", []))
+            result = compose_result(case, parse, plan, out, work, checks, deck_name=deck.name)
+        print(json.dumps({"command": "render", "case_status": result["case_status"],
+                          "failed_checks": result["summary"]["failed_checks"]}, ensure_ascii=False))
+        return 0
+
+    if args.command in {"finalize", "check"}:
+        deck_name = build_record.get("deck") or (plan.get("deck", {}) or {}).get("filename", "deck.pptx")
+        deck = out / Path(deck_name).name
+        plan_audit = audit_plan(plan, pages, out)
+        checks = list(plan_audit["checks"])
+        if plan.get("fallback") is True:
+            checks.append({"check": "workflow.fallback_replaced", "result": "fail", "detail": "fallback plan remains"})
+        checks.extend(build_record.get("checks", []))
+        rendered = read_json(out / "render-record.json", {})
+        checks.extend(rendered.get("checks", []))
+        hash_ok = bool(deck.is_file() and rendered.get("deck_sha256") and rendered["deck_sha256"] == sha256(deck))
+        checks.append({"check": "render.matches_current_editable_deck", "result": "pass" if hash_ok else "fail",
+                       "detail": {"current_sha256": sha256(deck) if deck.is_file() else None,
+                                  "rendered_sha256": rendered.get("deck_sha256"),
+                                  "note": "Re-render after any PPTX content or layout edit."}})
+        result = compose_result(case, parse, plan, out, work, checks, deck_name=Path(deck_name).name,
+                                early=plan.get("fallback") is True)
+        print(json.dumps({"command": args.command, "case_status": result["case_status"],
+                          "check_summary": result["summary"]}, ensure_ascii=False))
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
