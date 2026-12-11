@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .caseio import find_material, write_json
+from .audit_deck import audit_saved_deck
 from .evidence import evidence_by_id
 from .fonts import apply_font, fit_text, resolve_font
 
@@ -36,6 +37,22 @@ def _zip_hashes(path: Path, prefixes: tuple[str, ...]) -> dict[str, str]:
     except (OSError, zipfile.BadZipFile):
         pass
     return hashes
+
+
+def _selected_part_hashes(path: Path | None, names: set[str]) -> dict[str, str]:
+    if path is None or not names:
+        return {}
+    hashes = {}
+    with zipfile.ZipFile(path) as archive:
+        available = set(archive.namelist())
+        for name in sorted(names & available):
+            hashes[name] = hashlib.sha256(archive.read(name)).hexdigest()
+    return hashes
+
+
+def _relationship_part(part_name: str) -> str:
+    path = Path(part_name)
+    return str(path.parent / "_rels" / (path.name + ".rels"))
 
 
 def inspect_presentation(path: str | Path) -> dict[str, Any]:
@@ -275,7 +292,7 @@ def add_element(slide: Any, element: dict[str, Any], input_root: Path, assets: P
                                                                     XL_CHART_TYPE.COLUMN_CLUSTERED)
         x, y, w, h = _inches(box, default_box)
         shape = slide.shapes.add_chart(chart_kind, x, y, w, h, chart_data)
-        shape.chart.has_legend = len(chart_data.series) > 1
+        shape.chart.has_legend = len(element.get("series", [])) > 1
         if shape.chart.has_legend:
             shape.chart.legend.position = XL_LEGEND_POSITION.BOTTOM
         shape.chart.has_title = bool(element.get("label"))
@@ -314,12 +331,24 @@ def _source_footer(slide_plan: dict[str, Any], catalog: dict[str, dict[str, Any]
     return prefix + "  ".join(parts)
 
 
-def add_footer(slide: Any, text: str, presentation: Any, page: int) -> Any:
+FOOTER_NAME = "EvidenceLedgerSourceFooter"
+PAGE_NUMBER_NAME = "EvidenceLedgerPageNumber"
+
+
+def remove_generated_footers(slide: Any) -> None:
+    for shape in list(slide.shapes):
+        if shape.name in {FOOTER_NAME, PAGE_NUMBER_NAME}:
+            shape.element.getparent().remove(shape.element)
+
+
+def add_footer(slide: Any, text: str, presentation: Any, page: int) -> tuple[Any, Any]:
     from pptx.dml.color import RGBColor
     from pptx.util import Inches, Pt
+    remove_generated_footers(slide)
     width = presentation.slide_width / EMU
     height = presentation.slide_height / EMU
     shape = slide.shapes.add_textbox(Inches(0.45), Inches(height - 0.36), Inches(width - 1.05), Inches(0.23))
+    shape.name = FOOTER_NAME
     frame = shape.text_frame
     frame.clear()
     frame.text = text[:190] + ("…" if len(text) > 190 else "")
@@ -328,12 +357,13 @@ def add_footer(slide: Any, text: str, presentation: Any, page: int) -> Any:
             run.font.size = Pt(8.5)
             run.font.color.rgb = RGBColor(75, 85, 99)
     number = slide.shapes.add_textbox(Inches(width - 0.52), Inches(height - 0.37), Inches(0.3), Inches(0.24))
+    number.name = PAGE_NUMBER_NAME
     number.text_frame.text = str(page)
     for paragraph in number.text_frame.paragraphs:
         for run in paragraph.runs:
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(75, 85, 99)
-    return shape
+    return shape, number
 
 
 def set_notes(slide: Any, slide_plan: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> str:
@@ -379,12 +409,24 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
     base = template or None
     presentation = Presentation(str(base)) if base else Presentation()
     before_hashes = _zip_hashes(base, ("ppt/slideMasters/", "ppt/slideLayouts/", "ppt/theme/")) if base else {}
+    mode = deck_plan.get("mode", "rebuild")
+    original_slide_parts = {}
+    if base and mode == "edit":
+        for original_slide in presentation.slides:
+            slide_part = str(original_slide.part.partname).lstrip("/")
+            names = {slide_part, _relationship_part(slide_part)}
+            if original_slide.has_notes_slide:
+                notes_part = str(original_slide.notes_slide.part.partname).lstrip("/")
+                names.update({notes_part, _relationship_part(notes_part)})
+            original_slide_parts[slide_part] = sorted(names)
+        before_slide_hashes = _selected_part_hashes(base, {name for names in original_slide_parts.values() for name in names})
+    else:
+        before_slide_hashes = {}
     if not base:
         presentation.slide_width = Inches(13.333333)
         presentation.slide_height = Inches(7.5)
     layout_inspection = inspect_presentation(base) if base else inspect_presentation_from_object(presentation)
     write_json(out / "layout_map.json", layout_inspection)
-    mode = deck_plan.get("mode", "rebuild")
     if mode != "edit":
         remove_all_slides(presentation)
     catalog = evidence_by_id(plan)
@@ -394,6 +436,7 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
     script = ["# Speaker script\n"]
     changes = []
     warnings = []
+    touched_slides = []
     slides_plan = plan.get("slides", []) if isinstance(plan.get("slides"), list) else []
     for index, slide_plan in enumerate(slides_plan, 1):
         page = int(slide_plan.get("page", index))
@@ -406,6 +449,7 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
         else:
             layout, selection = choose_layout(presentation, slide_plan)
             slide = presentation.slides.add_slide(layout)
+        touched_slides.append(slide)
         slot_shapes, slot_warnings = fill_slots(slide, slide_plan, int(deck_plan.get("body_font_size", 18)))
         warnings.extend(f"slide {page}: {warning}" for warning in slot_warnings)
         shape_bindings = [{"page": page, "slot": item["slot"], "shape_id": item["shape_id"],
@@ -423,8 +467,9 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
                 warnings.append(f"slide {page} element {element_index} failed: {type(exc).__name__}: {exc}")
                 changes.append({"file": "deck.pptx", "change": f"omitted slide {page} element {element_index}",
                                 "reason": f"rendering error: {exc}"})
-        footer = add_footer(slide, _source_footer(slide_plan, catalog), presentation, page)
+        footer, page_number = add_footer(slide, _source_footer(slide_plan, catalog), presentation, page)
         footer_record = {"page": page, "type": "source_footer", "shape_id": footer.shape_id,
+                         "page_number_shape_id": page_number.shape_id,
                          "sources": slide_plan.get("sources", [])}
         shape_bindings.append(footer_record)
         notes = set_notes(slide, slide_plan, catalog)
@@ -454,10 +499,10 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
                        "**Sources:** " + "; ".join(f"[{source}] {catalog.get(source, {}).get('material')} p.{catalog.get(source, {}).get('page')}"
                                                     for source in slide_plan.get("sources", [])) + "\n"])
     font_record = resolve_font(deck_plan.get("font_family"))
-    runs_changed = apply_font(presentation, font_record.get("selected"))
+    runs_changed = apply_font(presentation, font_record.get("selected"), touched_slides)
     font_record["text_runs_configured"] = runs_changed
     write_json(out / "font-record.json", font_record)
-    fit_report = fit_text(presentation, out)
+    fit_report = fit_text(presentation, out, touched_slides)
     if fit_report["reductions"]:
         changes.append({"file": "deck.pptx", "change": f"reduced explicit font sizes in {len(fit_report['reductions'])} shape-steps by at most 4 pt",
                         "reason": "estimated text overflow; see text-fit.json and final visual review"})
@@ -467,6 +512,15 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
     deck_path = out / Path(filename).name
     presentation.save(str(deck_path))
     after_hashes = _zip_hashes(deck_path, ("ppt/slideMasters/", "ppt/slideLayouts/", "ppt/theme/"))
+    original_part_names = list(original_slide_parts)
+    edited_parts = {original_part_names[int(item["existing_slide"]) - 1] for item in slides_plan
+                    if mode == "edit" and item.get("existing_slide") and 0 < int(item["existing_slide"]) <= len(original_part_names)}
+    untouched_parts = set(original_slide_parts) - edited_parts
+    untouched_names = {name for part in untouched_parts for name in original_slide_parts[part]}
+    after_slide_hashes = _selected_part_hashes(deck_path, untouched_names)
+    untouched_differences = sorted(name for name in untouched_names
+                                   if after_slide_hashes.get(name) != before_slide_hashes.get(name))
+    scoped_edit_passed = not untouched_differences if mode == "edit" else None
     integrity = {
         "base_template": str(base) if base else None,
         "mode": mode,
@@ -476,6 +530,10 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
                                                     if after_hashes.get(name) != before_hashes[name]),
         "additional_parts": sorted(name for name in after_hashes if name not in before_hashes),
         "passed": bool(before_hashes) and all(after_hashes.get(name) == value for name, value in before_hashes.items()) if base else None,
+        "edited_slide_parts": sorted(edited_parts), "untouched_slide_parts": sorted(untouched_parts),
+        "untouched_parts_checked": sorted(untouched_names),
+        "changed_or_missing_untouched_parts": untouched_differences,
+        "scoped_edit_passed": scoped_edit_passed,
     }
     write_json(out / "outline.json", outlines)
     write_json(out / "pages.json", pages)
@@ -529,13 +587,20 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
         "page_choices": [{"page": item["page"], "title": item["title"], "choice": item.get("choice"),
                           "role": item.get("role"), "track": item.get("track")} for item in outlines],
     })
-    checks = [{"check": "artifact.editable_pptx", "result": "pass" if deck_path.stat().st_size > 10000 else "fail",
+    deck_audit = audit_saved_deck(plan, deck_path, out)
+    checks = list(deck_audit.get("checks", []))
+    checks.extend([{"check": "artifact.editable_pptx", "result": "pass" if deck_path.stat().st_size > 10000 else "fail",
                "detail": f"{deck_path.name}: {deck_path.stat().st_size} bytes"},
               {"check": "template.master_layout_theme_unchanged",
                "result": ("pass" if integrity["passed"] else "fail") if base else "not_applicable",
                "detail": integrity["changed_or_missing_original_parts"] or
                          {"original_parts": "unchanged", "additional_parts": integrity["additional_parts"],
                           "note": "A notes master/theme may be added when native speaker notes are created; supplied parts remain unchanged."}},
+              {"check": "deck.untouched_slide_parts",
+               "result": ("pass" if scoped_edit_passed else "fail") if mode == "edit" else "not_applicable",
+               "detail": {"edited_slide_parts": sorted(edited_parts), "untouched_slide_parts": sorted(untouched_parts),
+                          "differences": untouched_differences,
+                          "scope": "In edit/adapt mode, untouched original slide XML, slide relationships and existing notes parts must remain byte-identical."}},
               {"check": "deck.shape_level_evidence", "result": "pass" if mappings and not any(w.startswith("slide") for w in warnings) else "fail",
                "detail": warnings or f"{len(mappings)} slides mapped to native shape ids"},
               {"check": "deck.native_notes", "result": "pass" if all(item["notes_characters"] > 30 for item in mappings) else "fail",
@@ -547,7 +612,7 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
                "result": "fail" if fit_report["unresolved_explicit_overflow"] else "pass",
                "detail": {"unresolved": fit_report["unresolved_explicit_overflow"],
                           "inherited_theme_risks_requiring_visual_review": fit_report["inherited_font_overflow_risks"],
-                          "reduction_steps": len(fit_report["reductions"]), "auto_fit_enabled": False}}]
+                          "reduction_steps": len(fit_report["reductions"]), "auto_fit_enabled": False}}])
     return {"status": "ok", "deck_path": deck_path, "checks": checks, "warnings": warnings,
             "template_integrity": integrity, "slide_count": len(mappings)}
 
