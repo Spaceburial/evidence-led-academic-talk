@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +25,14 @@ from lib.source import extract_sources
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", default="auto", choices=("auto", "inspect", "build", "render", "finalize", "check"))
+    parser.add_argument("command", nargs="?", default="auto", choices=("auto", "inspect", "build", "render", "review", "finalize", "check"))
     parser.add_argument("--case", required=True, help="The original case.json for one case")
     parser.add_argument("--out", required=True, help="Final deliverable directory for this one case")
     parser.add_argument("--work", help="Intermediate directory; default is sibling of output")
     parser.add_argument("--plan", help="Evidence-backed plan.json; default is <work>/plan.json")
     parser.add_argument("--no-render", action="store_true", help="Save editable draft without final rendering (always incomplete)")
+    parser.add_argument("--review-note", help="Short factual record of the visual inspection already performed")
+    parser.add_argument("--issues", action="append", default=[], help="Unresolved visual issue; repeat for each; forces fail")
     return parser.parse_args()
 
 
@@ -43,6 +47,37 @@ def main() -> int:
     plan_path = Path(args.plan).resolve() if args.plan else work / "plan.json"
     case, parse = load_case(case_path)
     contract, contract_source = discover_contract(case)
+    started_at = datetime.now(timezone.utc)
+    started_clock = time.perf_counter()
+    invoked_command = args.command
+
+    def finish_run(case_status: str) -> None:
+        records = read_json(out / "execution-log.json", [])
+        if not isinstance(records, list):
+            records = []
+        records.append({
+            "command": invoked_command, "case_id": case.get("case_id", case.get("id")),
+            "started_at": started_at.isoformat(),
+            "duration_seconds": round(time.perf_counter() - started_clock, 3),
+            "case_status": case_status,
+        })
+        write_json(out / "execution-log.json", records)
+        by_command = {}
+        for item in records:
+            by_command[item["command"]] = by_command.get(item["command"], 0) + 1
+        metrics = {
+            "script_invocations": len(records),
+            "by_command": by_command,
+            "total_script_wall_seconds": round(sum(float(item.get("duration_seconds", 0)) for item in records), 3),
+            "case_status_after_last_command": case_status,
+            "scope": "Measured script wall time only; excludes harness-agent reading, reasoning and review time. Not a benchmark score.",
+        }
+        write_json(out / "execution-metrics.json", metrics)
+        current_result = read_json(out / "result.json", {})
+        if isinstance(current_result, dict) and current_result:
+            current_result["execution_metrics"] = metrics
+            write_json(out / "result.json", current_result)
+
     early_result(case, parse, out, work, "Input inspection has started; scientific planning is not yet complete.")
 
     def inspect_inputs() -> tuple[list[dict[str, Any]], str]:
@@ -84,6 +119,7 @@ def main() -> int:
         pages, text = inspect_inputs()
         if args.command == "inspect":
             result = read_json(out / "result.json", {})
+            finish_run(result.get("case_status", "incomplete"))
             print(json.dumps({"command": "inspect", "case_status": result.get("case_status"),
                               "source_pages": len(pages), "plan": str(plan_path), "out": str(out)}, ensure_ascii=False))
             return 0
@@ -99,8 +135,36 @@ def main() -> int:
     plan = read_json(plan_path, None)
     if not isinstance(plan, dict):
         result = early_result(case, parse, out, work, f"Missing or invalid scientific plan: {plan_path}")
+        finish_run(result["case_status"])
         print(json.dumps({"case_status": result["case_status"], "missing_plan": str(plan_path)}, ensure_ascii=False))
         return 0
+
+    if args.command == "review":
+        deck_name = (plan.get("deck", {}) or {}).get("filename", "deck.pptx")
+        deck = out / Path(deck_name).name
+        rendered = read_json(out / "render-record.json", {})
+        png_names = rendered.get("pngs", [])
+        current_deck_hash = sha256(deck) if deck.is_file() else None
+        if not png_names or not current_deck_hash or current_deck_hash != rendered.get("deck_sha256"):
+            result = early_result(case, parse, out, work,
+                                  "Visual review requires every PNG and a render whose deck_sha256 matches the current PPTX; build/re-render first.")
+            finish_run(result["case_status"])
+            print(json.dumps({"command": "review", "case_status": result["case_status"],
+                              "reason": "missing PNGs or stale final-deck render"}, ensure_ascii=False))
+            return 0
+        review = {
+            "reviewer": "harness_agent",
+            "status": "fail" if args.issues else "pass",
+            "all_pages_opened": True,
+            "deck_sha256": current_deck_hash,
+            "attestation": "The invoking agent reports opening every final rendered page before running the review command.",
+            "method": args.review_note or "Opened every final page image and checked clipping, overlap, glyphs, figures, legends, citations, page numbers and native notes.",
+            "pages": [{"page": index, "inspected": True, "issues": []} for index in range(1, len(png_names) + 1)],
+            "unresolved_issues": args.issues,
+        }
+        write_json(work / "review.json", review)
+        # Reuse the full finalization gate immediately; a separate finalize call remains idempotent.
+        args.command = "finalize"
 
     build_record = read_json(out / "build-record.json", {})
     if args.command in {"auto", "build"}:
@@ -128,6 +192,7 @@ def main() -> int:
         write_json(out / "build-record.json", build_record)
         result = compose_result(case, parse, plan, out, work, checks,
                                 deck_name=build_record["deck"] or "deck.pptx", early=plan.get("fallback") is True)
+        finish_run(result["case_status"])
         print(json.dumps({"command": "build", "case_status": result["case_status"],
                           "failed_checks": result["summary"]["failed_checks"],
                           "deck": result["artifact"]["editable_source"], "preview": result["artifact"]["preview"]}, ensure_ascii=False))
@@ -143,6 +208,7 @@ def main() -> int:
             checks = list(read_json(out / "plan-audit.json", {}).get("checks", [])) + rendered["checks"]
             checks.extend(read_json(out / "build-record.json", {}).get("checks", []))
             result = compose_result(case, parse, plan, out, work, checks, deck_name=deck.name)
+        finish_run(result["case_status"])
         print(json.dumps({"command": "render", "case_status": result["case_status"],
                           "failed_checks": result["summary"]["failed_checks"]}, ensure_ascii=False))
         return 0
@@ -164,9 +230,11 @@ def main() -> int:
                                   "note": "Re-render after any PPTX content or layout edit."}})
         result = compose_result(case, parse, plan, out, work, checks, deck_name=Path(deck_name).name,
                                 early=plan.get("fallback") is True)
-        print(json.dumps({"command": args.command, "case_status": result["case_status"],
+        finish_run(result["case_status"])
+        print(json.dumps({"command": invoked_command if invoked_command == "review" else args.command, "case_status": result["case_status"],
                           "check_summary": result["summary"]}, ensure_ascii=False))
         return 0
+    finish_run("incomplete")
     return 0
 
 
