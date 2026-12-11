@@ -430,11 +430,17 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
         notes = set_notes(slide, slide_plan, catalog)
         duration = slide_plan.get("duration_seconds", 0)
         outline = {key: slide_plan.get(key) for key in
-                   ("page", "role", "title", "claim", "evidence_strength", "sources", "notes", "transition", "duration_seconds")}
+                   ("page", "role", "title", "claim", "choice", "evidence_strength", "sources", "notes", "transition", "duration_seconds")}
+        outline["evidence_strength"] = slide_plan.get("evidence_strength", slide_plan.get("strength"))
         outline["backup"] = bool(slide_plan.get("backup") or slide_plan.get("role") == "backup" or slide_plan.get("track") == "backup")
+        outline["track"] = "backup" if outline["backup"] else "main"
         outline["evidence"] = [catalog[source] for source in slide_plan.get("sources", []) if source in catalog]
         outlines.append(outline)
-        mappings.append({"page": page, "claim": slide_plan.get("claim", slide_plan.get("title")),
+        mappings.append({"page": page, "role": outline["role"], "title": outline["title"],
+                         "claim": slide_plan.get("claim", slide_plan.get("title")),
+                         "choice": slide_plan.get("choice"), "evidence_strength": outline["evidence_strength"],
+                         "track": outline["track"], "duration_seconds": duration,
+                         "sources": slide_plan.get("sources", []), "evidence": outline["evidence"],
                          "layout": layout.name, "layout_part": str(layout.part.partname),
                          "layout_selection": selection, "slots": slot_shapes, "shapes": shape_bindings,
                          "notes_characters": len(notes)})
@@ -476,15 +482,43 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
     write_json(out / "page-evidence.json", mappings)
     write_json(out / "layout-map-applied.json", mappings)
     write_json(out / "template-integrity.json", integrity)
-    write_json(out / "qa.json", plan.get("qa", []))
+    outline_pages = {int(item["page"]): item for item in outlines}
+    qa_export = []
+    for item in plan.get("qa", []):
+        if not isinstance(item, dict):
+            continue
+        enriched = dict(item)
+        try:
+            support_page = int(item.get("slide", item.get("support_slide")))
+        except (TypeError, ValueError):
+            support_page = 0
+        support = outline_pages.get(support_page, {})
+        enriched["support_slide_title"] = support.get("title")
+        enriched["support_track"] = support.get("track")
+        enriched["evidence"] = [catalog[source] for source in item.get("sources", []) if source in catalog]
+        if item.get("backup_slide"):
+            try:
+                backup_page = int(item["backup_slide"])
+            except (TypeError, ValueError):
+                backup_page = 0
+            enriched["backup_slide_title"] = outline_pages.get(backup_page, {}).get("title")
+            enriched["backup_slide_track"] = outline_pages.get(backup_page, {}).get("track")
+        qa_export.append(enriched)
+    write_json(out / "qa.json", qa_export)
+    write_json(out / "changes.json", changes)
     (out / "speaker_script.md").write_text("\n".join(script), encoding="utf-8")
     tradeoff_lines = ["# Selection and tradeoffs", "",
                       "Main-track pages and timings are driven by the stated audience, goal and time limit. Backup pages are excluded from talk timing.", ""]
     for item in plan.get("tradeoffs", []):
+        references = item.get("sources", [])
+        if not isinstance(references, list):
+            references = [references] if references else []
+        resolved = [f"[{source}] {catalog.get(source, {}).get('material', 'unknown')} p.{catalog.get(source, {}).get('page', '?')} — {catalog.get(source, {}).get('locator', 'locator required')}"
+                    for source in references]
         tradeoff_lines.extend([f"## Omitted or moved: {item.get('omitted', 'unspecified')}",
                                f"- **Reason:** {item.get('reason', '')}",
                                f"- **Destination:** {item.get('destination', 'not presented')}",
-                               f"- **Evidence:** {item.get('sources', item.get('evidence', 'see plan'))}", ""])
+                               f"- **Evidence:** {' ; '.join(resolved) if resolved else item.get('evidence', 'no evidence assigned; see uncertainty')}", ""])
     (out / "tradeoffs.md").write_text("\n".join(tradeoff_lines), encoding="utf-8")
     brief = plan.get("brief", {})
     write_json(out / "audience.json", {
@@ -492,6 +526,8 @@ def build_presentation(plan: dict[str, Any], input_root: Path, out: Path, work: 
         "audience_profile": brief.get("audience_profile"), "selection_strategy": brief.get("selection_strategy"),
         "duration_seconds": brief.get("duration_seconds"), "slide_limit": brief.get("slide_limit"),
         "slide_count_convention": brief.get("slide_count_convention", "all_slides"),
+        "page_choices": [{"page": item["page"], "title": item["title"], "choice": item.get("choice"),
+                          "role": item.get("role"), "track": item.get("track")} for item in outlines],
     })
     checks = [{"check": "artifact.editable_pptx", "result": "pass" if deck_path.stat().st_size > 10000 else "fail",
                "detail": f"{deck_path.name}: {deck_path.stat().st_size} bytes"},
