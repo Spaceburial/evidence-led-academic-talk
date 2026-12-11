@@ -125,6 +125,9 @@ def check_slides(plan: dict[str, Any], checked_quotes: dict[str, list[str]]) -> 
         title = str(slide.get("title", "")).strip()
         checks.append({"check": f"slide[{page}].single_claim", "result": "pass" if claim and title else "fail",
                        "detail": "claim and display title must both be nonempty"})
+        if role not in ORGANIZATIONAL_ROLES:
+            checks.append({"check": f"slide[{page}].audience_choice", "result": "pass" if str(slide.get("choice", "")).strip() else "fail",
+                           "detail": str(slide.get("choice", ""))[:400] or "explain why this audience needs this page at this point"})
         bullets = slide.get("bullets", slide.get("slots", {}).get("body", []))
         if isinstance(bullets, str):
             bullets = [bullets]
@@ -241,6 +244,20 @@ def check_timing_and_qa(plan: dict[str, Any], checked_quotes: dict[str, list[str
     audience_ok = isinstance(audience, dict) and all(audience.get(field) for field in ("prior_knowledge", "concerns", "likely_questions"))
     checks.append({"check": "narrative.audience_profile", "result": "pass" if audience_ok else "fail",
                    "detail": "prior_knowledge, concerns and likely_questions are required"})
+    goal_ok = bool(str(brief.get("goal", "")).strip() and str(brief.get("selection_strategy", "")).strip())
+    checks.append({"check": "narrative.goal_and_selection", "result": "pass" if goal_ok else "fail",
+                   "detail": {"goal": brief.get("goal"), "selection_strategy": brief.get("selection_strategy")}})
+    cumulative = 0.0
+    timing_pages = []
+    for index, slide in enumerate(slides, 1):
+        is_backup = slide in backup
+        seconds = float(slide.get("duration_seconds", 0) or 0)
+        if not is_backup:
+            cumulative += seconds
+        timing_pages.append({"page": slide.get("page", index), "title": slide.get("title"),
+                             "role": slide.get("role", "content"), "seconds": seconds,
+                             "cumulative_main_seconds": None if is_backup else cumulative,
+                             "track": "backup" if is_backup else "main"})
     timing = {
         "target_seconds": target_seconds or None,
         "planned_main_seconds": planned_seconds,
@@ -248,9 +265,7 @@ def check_timing_and_qa(plan: dict[str, Any], checked_quotes: dict[str, list[str
         "tolerance_seconds": tolerance,
         "main_slide_count": len(main),
         "backup_slide_count": len(backup),
-        "per_slide": [{"page": slide.get("page", index), "role": slide.get("role", "content"),
-                       "seconds": slide.get("duration_seconds", 0), "track": "backup" if slide in backup else "main"}
-                      for index, slide in enumerate(slides, 1)],
+        "per_slide": timing_pages,
         "basis": "Explicit rehearsal allocation, not a measured speaking rate; backup/Q&A slides excluded.",
     }
     return checks, timing
