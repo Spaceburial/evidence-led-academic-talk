@@ -207,6 +207,10 @@ def main() -> int:
             rendered = render_deck(deck, out, work)
             checks = list(read_json(out / "plan-audit.json", {}).get("checks", [])) + rendered["checks"]
             checks.extend(read_json(out / "build-record.json", {}).get("checks", []))
+            plan_matches = sha256(plan_path) == build_record.get("plan_sha256")
+            checks.append({"check": "plan.matches_built_deck", "result": "pass" if plan_matches else "fail",
+                           "detail": {"current_plan_sha256": sha256(plan_path), "built_plan_sha256": build_record.get("plan_sha256"),
+                                      "note": "Re-run build after any plan edit before rendering/finalizing."}})
             result = compose_result(case, parse, plan, out, work, checks, deck_name=deck.name)
         finish_run(result["case_status"])
         print(json.dumps({"command": "render", "case_status": result["case_status"],
@@ -221,6 +225,10 @@ def main() -> int:
         if plan.get("fallback") is True:
             checks.append({"check": "workflow.fallback_replaced", "result": "fail", "detail": "fallback plan remains"})
         checks.extend(build_record.get("checks", []))
+        plan_matches = sha256(plan_path) == build_record.get("plan_sha256")
+        checks.append({"check": "plan.matches_built_deck", "result": "pass" if plan_matches else "fail",
+                       "detail": {"current_plan_sha256": sha256(plan_path), "built_plan_sha256": build_record.get("plan_sha256"),
+                                  "note": "Re-run build after any plan edit before finalization."}})
         rendered = read_json(out / "render-record.json", {})
         checks.extend(rendered.get("checks", []))
         hash_ok = bool(deck.is_file() and rendered.get("deck_sha256") and rendered["deck_sha256"] == sha256(deck))
