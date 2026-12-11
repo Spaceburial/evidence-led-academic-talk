@@ -1,6 +1,6 @@
 # Minimal invocation — synthetic example only
 
-This example demonstrates the interface, not a formal case or a scientific result. [`synthetic_plan.json`](synthetic_plan.json) contains five slides (one untimed backup), five evidence records and eight Q&A items. Its `synthetic.pdf` source is intentionally not shipped as a binary. To execute the example, create a two-page PDF whose text contains each quoted sentence on the declared page, or replace the material/page/anchors with those from your own source.
+This example demonstrates the interface, not a formal case or a scientific result. [`synthetic_plan.json`](synthetic_plan.json) contains five slides (one untimed backup), five evidence records, a native chart/table and eight Q&A items. Its `synthetic.pdf` source is intentionally not shipped as a binary. To execute the example, create a two-page PDF whose text contains each quoted sentence on the declared page, or replace the material/page/anchors with those from your own source.
 
 ## Input shape
 
@@ -47,7 +47,7 @@ For real work, do not copy the synthetic plan. Replace the automatically created
 
 ## Key planning fields
 
-Each slide uses the supplied layout by name, global layout index, or `[master_index, layout_index]`. `slots` address semantic names (`title`, `subtitle`, `body`) or a placeholder `idx` encoded as a string. `slot_sources` can bind a particular placeholder; `elements[].sources` binds a table, chart, text box or source image. Native notes automatically include timing, spoken guidance, transition and source locators.
+Each slide uses the supplied layout by name, global layout index, or `[master_index, layout_index]`. `slots` address semantic names (`title`, `subtitle`, `body`) or a placeholder `idx` encoded as a string. `slot_sources` can bind a particular placeholder; `elements[].sources` binds a table, chart, text box or source image. Native notes automatically include timing, spoken guidance, transition and source locators. `notes_mode:"script"` enables page-level speech-length checks using `rehearsal:{words_per_minute:130,cjk_per_minute:240}`; `notes_mode:"cue"` explicitly marks non-literal prompts instead. Read `rehearsal.json` and `deck-audit.json` after every build and correct any failure before reviewing the render.
 
 An element with `box:{x,y,w,h}` uses inches. A PDF image supports a normalized page crop, for example:
 
@@ -62,7 +62,9 @@ An element with `box:{x,y,w,h}` uses inches. A PDF image supports a normalized p
 }
 ```
 
-A native editable table uses `{"type":"table","rows":[["Group","Mean"],["A","12.4"],["Control","8.1"]],"sources":["E3"]}`. Those values are from the synthetic example and must never be transferred to a real case.
+A native editable table uses `{"type":"table","rows":[["Group","Mean"],["A","12.4"],["Control","8.1"]],"sources":["E3"]}`. Those values are from the synthetic example and must never be transferred to a real case. Note rates and layout boxes are interface settings, not scientific evidence.
+
+For a scanned/figure-only source that cannot supply a verbatim text anchor, first open the original or `work/source-visual` page. A visual-only item uses `"visual_only":true`, a precise `locator`, `claim` and `scope`, plus `"visual_review":{"reviewed":true,"method":"opened <actual source render>; compared <specific visual region>"}`. This route does not bypass numeric provenance: estimated readings need `derived_numbers` and a stated visual-estimation calculation, otherwise remain qualitative.
 
 ## Illustrative output (not an execution result)
 
