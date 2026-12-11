@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -154,6 +155,45 @@ def source_outline(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return records
 
 
+def _render_low_text_pdf_pages(input_root: Path, work: Path, pages: list[dict[str, Any]], limit: int = 6) -> list[dict[str, Any]]:
+    executable = shutil.which("pdftoppm")
+    records = []
+    if not executable:
+        write_json(work / "source-visual-index.json", {"status": "unavailable", "reason": "pdftoppm not found", "rendered_pages": []})
+        return records
+    visual_dir = work / "source-visual"
+    visual_dir.mkdir(parents=True, exist_ok=True)
+    candidates = [page for page in pages if page.get("char_count", 0) < 40 and str(page.get("material", "")).lower().endswith(".pdf")]
+    # Preserve source order and physical page numbers; cap work both for time and review attention.
+    seen = set()
+    unique = []
+    for page in candidates:
+        key = (page["material"], int(page["page"]))
+        if key not in seen:
+            seen.add(key)
+            unique.append(page)
+    for index, page in enumerate(unique[:limit], 1):
+        material = input_root / page["material"]
+        if not material.is_file():
+            continue
+        stem = visual_dir / f"source-{index:03d}-page-{int(page['page']):03d}"
+        try:
+            result = subprocess.run([executable, "-f", str(page["page"]), "-l", str(page["page"]),
+                                     "-singlefile", "-scale-to", "1400", "-png", str(material), str(stem)],
+                                    capture_output=True, timeout=45, check=False, env={**os.environ, "DISPLAY": "", "SAL_USE_VCLPLUGIN": "svp"})
+            target = stem.with_suffix(".png")
+            if result.returncode == 0 and target.is_file() and target.stat().st_size > 1000:
+                records.append({"material": page["material"], "page": page["page"], "render": str(target),
+                                "method": "pdftoppm single physical page; scale-to 1400",
+                                "note": "Image is for direct visual inspection, not OCR or a substitute for a verbatim claim."})
+        except (OSError, subprocess.SubprocessError):
+            continue
+    write_json(work / "source-visual-index.json", {"limit": limit, "eligible_low_text_pages": len(unique),
+                                                   "rendered_pages": records,
+                                                   "remaining_require_targeted_review": max(0, len(unique) - limit)})
+    return records
+
+
 def extract_sources(input_root: Path, work: Path) -> dict[str, Any]:
     pages: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -187,6 +227,7 @@ def extract_sources(input_root: Path, work: Path) -> dict[str, Any]:
         if not extracted or sum(item["char_count"] for item in extracted) < 40:
             warnings.append({"material": str(path.relative_to(input_root)),
                              "issue": "No usable text layer; inspect rendered pages/OCR before making claims."})
+    visual_records = _render_low_text_pdf_pages(input_root, work, pages)
     # Keep duplicate basenames distinguishable by their input-relative material paths.
     write_json(work / "source_pages.json", pages)
     text_chunks = []
@@ -200,6 +241,8 @@ def extract_sources(input_root: Path, work: Path) -> dict[str, Any]:
         "materials": sorted(set(item["material"] for item in pages)),
         "characters": sum(item["char_count"] for item in pages),
         "warnings": warnings,
+        "source_visuals": visual_records,
+        "source_visual_index": str(work / "source-visual-index.json"),
         "skipped": skipped,
         "note": "Physical PDF/deck pages start at 1. Non-paginated text uses page=1 plus row/line locators.",
     }
