@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence-led presentation plan",
+  "type": "object",
+  "required": ["brief", "deck", "evidence", "slides", "qa", "tradeoffs", "contract_values", "uncertainty", "change_log"],
+  "properties": {
+    "fallback": {"type": "boolean"},
+    "brief": {
+      "type": "object",
+      "required": ["goal", "presentation_type", "audience_profile", "selection_strategy", "duration_seconds", "slide_limit", "slide_count_convention"],
+      "properties": {
+        "goal": {"type": "string", "minLength": 1},
+        "presentation_type": {"type": "string"},
+        "audience_profile": {
+          "type": "object",
+          "required": ["prior_knowledge", "concerns", "likely_questions"],
+          "properties": {"prior_knowledge": {"minLength": 1}, "concerns": {"minLength": 1}, "likely_questions": {"minLength": 1}}
+        },
+        "selection_strategy": {"type": "string", "minLength": 1},
+        "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "slide_limit": {"type": "integer", "minimum": 1},
+        "slide_count_convention": {"enum": ["all_slides", "main_only"]},
+        "exact_slide_count": {"type": "boolean"},
+        "required_artifacts": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "deck": {
+      "type": "object",
+      "required": ["filename", "mode"],
+      "properties": {"template": {"type": ["string", "null"]}, "filename": {"type": "string", "pattern": "\\.pptx$"}, "mode": {"enum": ["rebuild", "edit"]}}
+    },
+    "evidence": {
+      "type": ["array", "object"],
+      "description": "Array of evidence objects, or an object keyed by evidence ID."
+    },
+    "slides": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["page", "role", "title", "claim", "evidence_strength", "sources", "duration_seconds", "notes"],
+        "properties": {
+          "page": {"type": "integer", "minimum": 1},
+          "role": {"type": "string"},
+          "title": {"type": "string", "minLength": 1},
+          "claim": {"type": "string", "minLength": 1},
+          "choice": {"type": "string"},
+          "evidence_strength": {"enum": ["strong", "moderate", "limited", "speculative"]},
+          "sources": {"type": "array", "items": {"type": "string"}},
+          "bullets": {"type": "array", "items": {"type": "string"}},
+          "slots": {"type": "object"},
+          "elements": {"type": "array"},
+          "duration_seconds": {"type": "number", "minimum": 0},
+          "notes": {"type": "string", "minLength": 20},
+          "transition": {"type": "string"},
+          "backup": {"type": "boolean"},
+          "derived_numbers": {"type": "array"},
+          "calculation": {"type": "string"}
+        }
+      }
+    },
+    "qa": {
+      "type": "array", "minItems": 8,
+      "items": {"type": "object", "required": ["question", "answer", "slide", "sources"], "properties": {"question": {"minLength": 1}, "answer": {"minLength": 1}, "slide": {"type": "integer"}, "sources": {"type": "array", "minItems": 1}}}
+    },
+    "tradeoffs": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["omitted", "reason"]}},
+    "contract_values": {"type": "object"},
+    "uncertainty": {"type": "array"},
+    "change_log": {"type": "array"}
+  }
+}
