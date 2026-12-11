@@ -55,6 +55,8 @@ def fallback_plan(case_text: str, pages: list[dict[str, Any]], input_root: Path)
         "schema_version": "evidence-talk-plan/v1",
         "_instructions": "FALLBACK ONLY. Replace scientific text, selection and Q&A after reading source_pages.txt; do not mark complete while fallback=true.",
         "fallback": True,
+        "notes_mode": "script",
+        "rehearsal": {"words_per_minute": 130, "cjk_per_minute": 240},
         "brief": {
             "goal": "Emergency partial scaffold; final report goal must be derived from the actual workorder.",
             "presentation_type": audience,
