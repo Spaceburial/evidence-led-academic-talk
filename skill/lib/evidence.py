@@ -8,6 +8,7 @@ from typing import Any
 
 from .caseio import write_json
 from .source import normalize_text
+from .rehearsal import rehearsal_audit
 
 STRENGTHS = {"strong", "moderate", "limited", "speculative"}
 ORGANIZATIONAL_ROLES = {"title", "agenda", "section", "divider", "qa_overview"}
@@ -68,6 +69,23 @@ def check_evidence(plan: dict[str, Any], pages: list[dict[str, Any]]) -> tuple[l
                            "detail": f"material/page not found: {item.get('material')} p.{item.get('page')}"})
             continue
         anchors = evidence_anchors(item)
+        if item.get("visual_only") is True:
+            review = item.get("visual_review", {})
+            visual_ok = (isinstance(review, dict) and review.get("reviewed") is True
+                         and str(review.get("method", "")).strip() and str(item.get("locator", "")).strip()
+                         and str(item.get("claim", "")).strip())
+            checked_quotes[identifier] = []
+            checks.append({"check": f"evidence[{identifier}].direct_visual_attestation",
+                           "result": "pass" if visual_ok else "fail",
+                           "detail": {"page": f"{page['material']} p.{page['page']}", "locator": item.get("locator"),
+                                      "visual_review": review,
+                                      "scope": "No text-layer quote is asserted. Any estimated numbers must be listed in slide derived_numbers with a visual-estimation calculation."}})
+            if not anchors:
+                for field in ("claim", "locator"):
+                    checks.append({"check": f"evidence[{identifier}].{field}",
+                                   "result": "pass" if str(item.get(field, "")).strip() else "fail",
+                                   "detail": str(item.get(field, ""))[:300] or "required field is empty"})
+                continue
         if not anchors:
             checks.append({"check": f"evidence[{identifier}].anchors", "result": "fail", "detail": "empty quote/anchors"})
             continue
@@ -117,6 +135,20 @@ def check_slides(plan: dict[str, Any], checked_quotes: dict[str, list[str]]) -> 
             for source in sources:
                 if source not in valid_sources:
                     checks.append({"check": f"slide[{page}].source_exists", "result": "fail", "detail": source})
+        for element_index, element in enumerate(slide.get("elements", []), 1):
+            if not isinstance(element, dict) or element.get("decorative") is True:
+                continue
+            element_sources = [str(value) for value in element.get("sources", [])]
+            bound = bool(element_sources) and all(source in valid_sources and source in sources for source in element_sources)
+            checks.append({"check": f"slide[{page}].element[{element_index}].evidence_binding",
+                           "result": "pass" if bound else "fail",
+                           "detail": {"type": element.get("type"), "sources": element_sources,
+                                      "requirement": "Every scientific element needs evidence IDs also present in slide.sources, so notes/footer/shape mappings resolve the same provenance. Decorative-only elements may set decorative=true."}})
+        for slot, slot_sources in (slide.get("slot_sources", {}) or {}).items():
+            values = [str(value) for value in slot_sources]
+            bound = bool(values) and all(source in valid_sources and source in sources for source in values)
+            checks.append({"check": f"slide[{page}].slot[{slot}].evidence_binding", "result": "pass" if bound else "fail",
+                           "detail": values or "slot_sources entries must resolve to slide.sources"})
         strength = str(slide.get("evidence_strength", slide.get("strength", ""))).lower()
         if role not in ORGANIZATIONAL_ROLES:
             checks.append({"check": f"slide[{page}].evidence_strength", "result": "pass" if strength in STRENGTHS else "fail",
@@ -236,10 +268,29 @@ def check_timing_and_qa(plan: dict[str, Any], checked_quotes: dict[str, list[str
         checks.append({"check": f"qa[{index}].traceable_answer", "result": "pass" if required and support_ok and sources_ok and not unmatched else "fail",
                        "detail": {"support_slide": support, "slide_valid": support_ok, "sources": sources,
                                   "question_answer_nonempty": bool(required), "unmatched_numbers": unmatched}})
+    backup_pages = {int(slide.get("page", index)) for index, slide in enumerate(slides, 1) if slide in backup}
+    linked_backup_qa = []
+    for item in qa:
+        if not isinstance(item, dict):
+            continue
+        try:
+            backup_page = int(item.get("backup_slide"))
+        except (TypeError, ValueError):
+            continue
+        if backup_page in backup_pages:
+            linked_backup_qa.append(backup_page)
+    backup_qa_ok = len(linked_backup_qa) >= min(2, len(backup_pages))
+    checks.append({"check": "qa.backup_questions_linked", "result": "pass" if backup_qa_ok else "fail",
+                   "detail": {"linked_backup_pages": linked_backup_qa,
+                              "requirement": "Prepare at least two backup-linked questions when two or more backup pages exist; each link must point to an actual backup track page."}})
     tradeoffs = plan.get("tradeoffs", []) if isinstance(plan.get("tradeoffs"), list) else []
-    tradeoff_ok = len(tradeoffs) >= 2 and all(isinstance(item, dict) and item.get("omitted") and item.get("reason") for item in tradeoffs)
+    tradeoff_ok = (len(tradeoffs) >= 2 and all(isinstance(item, dict) and item.get("omitted") and item.get("reason")
+                                               and item.get("destination") for item in tradeoffs)
+                   and sum(bool(item.get("sources")) for item in tradeoffs if isinstance(item, dict)) >= 2
+                   and all(source in evidence_ids for item in tradeoffs if isinstance(item, dict)
+                           for source in item.get("sources", [])))
     checks.append({"check": "narrative.tradeoffs", "result": "pass" if tradeoff_ok else "fail",
-                   "detail": f"tradeoffs={len(tradeoffs)}; each needs omitted + reason, destination recommended"})
+                   "detail": f"tradeoffs={len(tradeoffs)}; each needs omitted + reason + destination, at least two need valid evidence IDs"})
     audience = brief.get("audience_profile", {})
     audience_ok = isinstance(audience, dict) and all(audience.get(field) for field in ("prior_knowledge", "concerns", "likely_questions"))
     checks.append({"check": "narrative.audience_profile", "result": "pass" if audience_ok else "fail",
@@ -266,7 +317,7 @@ def check_timing_and_qa(plan: dict[str, Any], checked_quotes: dict[str, list[str
         "main_slide_count": len(main),
         "backup_slide_count": len(backup),
         "per_slide": timing_pages,
-        "basis": "Explicit rehearsal allocation, not a measured speaking rate; backup/Q&A slides excluded.",
+        "basis": "Explicit rehearsal allocation; backup/Q&A slides excluded. rehearsal.json separately estimates literal-script length using stated language rates and is not a measured rehearsal.",
     }
     return checks, timing
 
@@ -275,7 +326,8 @@ def audit_plan(plan: dict[str, Any], pages: list[dict[str, Any]], out: Path) -> 
     evidence_checks, checked_quotes = check_evidence(plan, pages)
     slide_checks = check_slides(plan, checked_quotes)
     other_checks, timing = check_timing_and_qa(plan, checked_quotes)
-    checks = evidence_checks + slide_checks + other_checks
+    rehearsal_checks, _ = rehearsal_audit(plan, out)
+    checks = evidence_checks + slide_checks + other_checks + rehearsal_checks
     report = {
         "checks": checks,
         "summary": {"pass": sum(item["result"] == "pass" for item in checks),
