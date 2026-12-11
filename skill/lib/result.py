@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .caseio import contract_keys, discover_contract, read_json, write_json
+from .caseio import contract_keys, discover_contract, read_json, sha256, write_json
 from .evidence import evidence_items
 
 FILE_PATTERN = re.compile(r"(?<![\w/.-])([\w][\w .-]*\.(?:pptx|pdf|png|json|md|csv|txt))(?![\w/.-])", re.IGNORECASE)
@@ -109,7 +109,6 @@ def visual_review_check(work: Path, out: Path, png_count: int, deck_name: str) -
             except (TypeError, ValueError):
                 pass
     expected = list(range(1, png_count + 1))
-    from .caseio import sha256
     deck = out / Path(deck_name).name
     current_hash = sha256(deck) if deck.is_file() else None
     hash_ok = bool(current_hash and review.get("deck_sha256") == current_hash)
@@ -158,6 +157,19 @@ def compose_result(case: dict[str, Any], parse: dict[str, Any], plan: dict[str, 
     checks.append(visual_check)
     if visual_review:
         write_json(out / "visual-review.json", visual_review)
+    deck_audit = read_json(out / "deck-audit.json", {})
+    rehearsal = read_json(out / "rehearsal.json", {})
+    if not early:
+        audited_deck = out / Path(deck_name).name
+        current_audit_hash = sha256(audited_deck) if audited_deck.is_file() else None
+        audit_hash_ok = bool(current_audit_hash and deck_audit.get("deck_sha256") == current_audit_hash)
+        checks.append({"check": "deck.audit_matches_current_pptx", "result": "pass" if audit_hash_ok else "fail",
+                       "detail": {"audited_sha256": deck_audit.get("deck_sha256"), "current_sha256": current_audit_hash,
+                                  "note": "Re-run build after PPTX edits so slot, notes, shape and element checks refer to the same artifact."}})
+    for filename, key in (("deck-audit.json", "deck_audit"), ("rehearsal.json", "rehearsal_estimate"),
+                          ("execution-metrics.json", "execution_metrics_file")):
+        if (out / filename).is_file():
+            artifacts[key] = filename
     if early:
         checks.append({"check": "workflow.scientific_plan_reviewed", "result": "fail",
                        "detail": "Early scaffold only; author evidence-backed plan.json, build, render and visually review."})
@@ -202,6 +214,13 @@ def compose_result(case: dict[str, Any], parse: dict[str, Any], plan: dict[str, 
         "uncertainty": uncertainties,
         "contract_source": contract_source,
         "output_contract_original": contract,
+        "audit_trail": {
+            "final_deck_reopened": deck_audit.get("status") == "ok",
+            "deck_audit_sha256": deck_audit.get("deck_sha256"),
+            "rehearsal_notes_mode": rehearsal.get("notes_mode"),
+            "rehearsal_estimate_scope": rehearsal.get("scope"),
+            "estimated_main_speech_seconds": rehearsal.get("estimated_main_speech_seconds"),
+        },
         "summary": {
             "checks_passed": sum(check.get("result") == "pass" for check in checks),
             "checks_failed": len(unresolved),
