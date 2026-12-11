@@ -9,13 +9,14 @@ The scientific judgments remain with the calling agent; deterministic scripts ha
 The implementation provides:
 
 - input/task/workorder inventory and conservative duration/slide-count hints;
-- physical-page text extraction from PDF, PPTX, DOCX, Markdown, text and tables;
+- physical-page text extraction from PDF, PPTX, DOCX, Markdown, text and tables, with capped source-page renders for low-text/scanned PDF evidence;
 - real PowerPoint master/layout/placeholder inspection and reuse of the supplied template or starting deck;
 - editable placeholders, tables, native charts, source-page/image crops and native speaker notes;
 - slide- and shape-level evidence IDs, source locators, scope statements and actual shape IDs;
-- non-duplicative speaker guidance, transitions, main/backup timing, Q&A and documented omissions;
+- non-duplicative speaker guidance, transitions, main/backup timing, CJK/English speech-length estimates, backup-linked Q&A and documented omissions;
 - isolated LibreOffice export, per-page PNG rendering, nonblank checks, font records and contact sheets;
-- literal source-anchor checks, numeric provenance checks, required-artifact checks, master/layout/theme hashes and final-deck SHA-256 binding;
+- literal or explicitly visual-only source checks, element/numeric provenance, required artifacts, scoped untouched-slide hashes, and plan/final-deck/audit/render SHA-256 binding;
+- reopened-PPTX comparison of actual placeholder text, layouts, native notes, source footers, shape IDs, table values and native chart/image objects against the plan;
 - font discovery with recorded metric/system substitutions, plus PIL/fontconfig text-fit estimates and at most four 1-pt reductions without PowerPoint AutoFit;
 - separate parse/case status and a visual-review gate. Missing information and failed checks cannot silently become `complete`.
 
@@ -54,10 +55,11 @@ See [`examples/minimal.md`](examples/minimal.md) and [`schema/plan.schema.json`]
 
 - `brief`: measurable goal, presentation type, audience prior knowledge/concerns/questions, selection strategy, seconds, slide limit and count convention;
 - `deck`: actual template/starting-deck path, output filename and `rebuild` or scoped `edit` mode; optional `font_family` triggers discovery and a recorded fallback, while omission preserves the theme;
-- `evidence`: source material, physical page, section/figure/table/panel locator, verbatim anchors, supported claim and interpretive scope;
-- `slides`: unique claim/title, role, sources, strength, bullets/native elements, notes, transition and seconds;
-- `qa`: anticipated challenge, bounded answer, support slide and evidence;
-- `tradeoffs`: omitted/moved content, reason and destination;
+- `evidence`: source material, physical page, precise locator, verbatim anchors, supported claim and scope; `visual_only` additionally requires a direct source-page review record and never fabricates an anchor;
+- `slides`: unique claim/title, role, choice, sources, strength, bullets/native elements (each with bound evidence), notes, transition and seconds;
+- `notes_mode` and `rehearsal`: literal `script` versus non-literal `cue` notes, plus explicit English/CJK speaking-rate assumptions for speech-length estimation;
+- `qa`: anticipated challenge, bounded answer, support slide, evidence and resolvable `backup_slide` for prepared backup questions;
+- `tradeoffs`: omitted/moved content, evidence-based reason and destination;
 - `contract_values`: explicit values for result fields that cannot be inferred safely from artifact paths;
 - `uncertainty` and `change_log`: unresolved limits and material changes.
 
@@ -69,7 +71,7 @@ For source figures, an element can specify `{"type":"image","material":"paper.pd
 
 ## Main outputs
 
-`deck.pptx`, `deck.pdf`, `page-XX.png`, `contact-sheet.png`, `outline.json`, `pages.json`, `page-evidence.json`, `audience.json`, `qa.json`, `tradeoffs.md`, `speaker_script.md`, `timing.json`, `layout_map.json`, `template-integrity.json`, `font-record.json`, `text-fit.json`, `render-record.json`, `visual-review.json`, `plan-audit.json`, `execution-log.json`, `execution-metrics.json`, `probe.json` and `result.json`. Workorder filenames override these defaults through the plan. Page mappings retain each audience-specific `choice`, strength, track, native shape IDs and full evidence objects; Q&A entries resolve support-slide titles and their complete source records. Execution metrics are measured script wall time only and exclude agent reading/reasoning time.
+`deck.pptx`, `deck.pdf`, `page-XX.png`, `contact-sheet.png`, `outline.json`, `pages.json`, `page-evidence.json`, `audience.json`, `qa.json`, `tradeoffs.md`, `speaker_script.md`, `timing.json`, `layout_map.json`, `template-integrity.json`, `font-record.json`, `text-fit.json`, `render-record.json`, `visual-review.json`, `plan-audit.json`, `rehearsal.json`, `deck-audit.json`, `execution-log.json`, `execution-metrics.json`, `probe.json` and `result.json`. Workorder filenames override these defaults through the plan. Page mappings retain each audience-specific `choice`, strength, track, native shape IDs and full evidence objects; Q&A entries resolve support/backup-slide titles and complete source records. `deck-audit.json` reports actual saved text/notes/shape/table/native-chart comparisons, while `rehearsal.json` separates allocated seconds from language-rate-based speech-length estimates. Execution metrics are measured script wall time only and exclude agent reading/reasoning time.
 
 `result.json` preserves the original `output_contract`, mirrors every declared root key, and also has `case_id`, independent `parse.status`/`case_status`, artifact paths, evidence, verification, change log, missing information and uncertainty. A successful technical render does not override failed scientific or evidence checks.
 
@@ -79,6 +81,6 @@ After the last build, open all final PNGs and native notes/placeholders. Then in
 
 ## Scope and limits
 
-This skill organizes existing scientific material. It does not invent experimental values, manufacture missing figures, upgrade causal strength, or infer hidden contract semantics from field names. Automatic PDF extraction can lose reading order, equations and graphical meaning; inspect source renders where needed. LibreOffice rendering can differ from PowerPoint. Timing is an explicit rehearsal allocation, not a measured speaking rate. OCR output, point-space figure estimates and scans require explicit uncertainty. Scoped edit mode preserves unedited existing slides but complex SmartArt, animations and third-party embedded objects may require native Office inspection.
+This skill organizes existing scientific material. It does not invent experimental values, manufacture missing figures, upgrade causal strength, or infer hidden contract semantics from field names. Automatic PDF extraction can lose reading order, equations and graphical meaning; inspect source renders where needed. LibreOffice rendering can differ from PowerPoint. Timing combines an explicit allocation with a deterministic notes-length estimate under stated language rates; neither is a measured rehearsal. OCR output, point-space figure estimates and scans require explicit uncertainty. Scoped edit mode preserves unedited existing slides but complex SmartArt, animations and third-party embedded objects may require native Office inspection.
 
 The included example is synthetic and demonstrates interface mechanics only. It is not a formal test case or prepared benchmark answer.
