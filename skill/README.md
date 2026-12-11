@@ -38,7 +38,11 @@ S=/skills/weekly-skill
 python "$S/run.py" inspect --case /input/case.json --out /app/output --work /app/work
 # Agent reads the sources and replaces /app/work/plan.json.
 python "$S/run.py" build --case /input/case.json --out /app/output --work /app/work
-# Agent opens every final page and creates /app/work/review.json.
+# Agent opens every final page, native notes and placeholders first.
+python "$S/run.py" review --case /input/case.json --out /app/output --work /app/work \
+  --review-note "Opened every page and native notes; no unresolved visual issue"
+# review writes /app/work/review.json and runs the full finalization gate.
+# This idempotent check may optionally be rerun:
 python "$S/run.py" finalize --case /input/case.json --out /app/output --work /app/work
 ```
 
@@ -65,13 +69,13 @@ For source figures, an element can specify `{"type":"image","material":"paper.pd
 
 ## Main outputs
 
-`deck.pptx`, `deck.pdf`, `page-XX.png`, `contact-sheet.png`, `outline.json`, `pages.json`, `page-evidence.json`, `audience.json`, `qa.json`, `tradeoffs.md`, `speaker_script.md`, `timing.json`, `layout_map.json`, `template-integrity.json`, `font-record.json`, `text-fit.json`, `render-record.json`, `visual-review.json`, `plan-audit.json`, `probe.json` and `result.json`. Workorder filenames override these defaults through the plan.
+`deck.pptx`, `deck.pdf`, `page-XX.png`, `contact-sheet.png`, `outline.json`, `pages.json`, `page-evidence.json`, `audience.json`, `qa.json`, `tradeoffs.md`, `speaker_script.md`, `timing.json`, `layout_map.json`, `template-integrity.json`, `font-record.json`, `text-fit.json`, `render-record.json`, `visual-review.json`, `plan-audit.json`, `execution-log.json`, `execution-metrics.json`, `probe.json` and `result.json`. Workorder filenames override these defaults through the plan. Page mappings retain each audience-specific `choice`, strength, track, native shape IDs and full evidence objects; Q&A entries resolve support-slide titles and their complete source records. Execution metrics are measured script wall time only and exclude agent reading/reasoning time.
 
 `result.json` preserves the original `output_contract`, mirrors every declared root key, and also has `case_id`, independent `parse.status`/`case_status`, artifact paths, evidence, verification, change log, missing information and uncertainty. A successful technical render does not override failed scientific or evidence checks.
 
 ## Visual review gate
 
-After the last build, copy `review.template.json` to `work/review.json`, open all final PNGs and record each page. A passing review requires `status:"pass"`, `all_pages_opened:true`, every page marked `inspected:true`, and the current `deck_sha256`. If the deck changes, rebuild/render and repeat the review. Pixel variance only detects blank output; it does not certify legibility or scientific correctness.
+After the last build, open all final PNGs and native notes/placeholders. Then invoke `run.py review` with a short factual `--review-note`; use one or more `--issues` values when a defect remains. The command writes the per-page record, supplies the current hash and runs finalization. A passing review still requires `status:"pass"`, `all_pages_opened:true`, every page marked `inspected:true`, and the current `deck_sha256`; the command is an attestation of work already performed, not a substitute for looking. If the deck changes, rebuild/render and repeat the review. Pixel variance only detects blank output; it does not certify legibility or scientific correctness. `review.template.json` remains available for hosts that prefer to author `work/review.json` directly.
 
 ## Scope and limits
 
